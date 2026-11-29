@@ -9,9 +9,6 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
-  
-  <!-- MathML -> Word OMML Dönüştürücü -->
-  <script src="https://cdn.jsdelivr.net/npm/mathml2omml@0.5.0/dist/index.umd.js"></script>
 
   <!-- Markdown Parser (Marked) -->
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -457,48 +454,150 @@
       return sections;
     }
 
-    // LaTeX -> KaTeX MathML -> Word Native OMML (<m:oMath>)
-    function buildWordOMML(tex, displayMode) {
+    // XML güvenli metin kaçışı
+    function escapeXml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    // Sıfır bağımlılıklı yerel MathML -> Word OMML (<m:oMath>) dönüştürücüsü
+    function mathmlNodeToOmml(node) {
+      if (!node) return '';
+      if (node.nodeType === Node.TEXT_NODE) {
+        const txt = node.textContent;
+        if (!txt || !txt.trim()) return '';
+        return `<m:r><m:t>${escapeXml(txt)}</m:t></m:r>`;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+      const tag = node.localName;
+      const children = Array.from(node.childNodes).filter(
+        n => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== '')
+      );
+
+      switch (tag) {
+        case 'math':
+        case 'semantics':
+        case 'mrow':
+        case 'mstyle':
+        case 'mpadded':
+        case 'mphantom':
+          return children.map(mathmlNodeToOmml).join('');
+
+        case 'annotation':
+        case 'annotation-xml':
+          return '';
+
+        case 'mi':
+        case 'mn':
+        case 'mo':
+        case 'ms': {
+          const text = node.textContent;
+          return `<m:r><m:t>${escapeXml(text)}</m:t></m:r>`;
+        }
+
+        case 'mtext': {
+          const text = node.textContent;
+          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
+        }
+
+        case 'mspace':
+          return `<m:r><m:t xml:space="preserve"> </m:t></m:r>`;
+
+        case 'msub': {
+          const base = mathmlNodeToOmml(children[0]);
+          const sub = mathmlNodeToOmml(children[1]);
+          return `<m:sSub><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
+        }
+
+        case 'msup': {
+          const base = mathmlNodeToOmml(children[0]);
+          const sup = mathmlNodeToOmml(children[1]);
+          return `<m:sSup><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
+        }
+
+        case 'msubsup': {
+          const base = mathmlNodeToOmml(children[0]);
+          const sub = mathmlNodeToOmml(children[1]);
+          const sup = mathmlNodeToOmml(children[2]);
+          return `<m:sSubSup><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
+        }
+
+        case 'mfrac': {
+          const num = mathmlNodeToOmml(children[0]);
+          const den = mathmlNodeToOmml(children[1]);
+          return `<m:f><m:num>${num}</m:num><m:den>${den}</m:den></m:f>`;
+        }
+
+        case 'msqrt': {
+          const rad = children.map(mathmlNodeToOmml).join('');
+          return `<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${rad}</m:e></m:rad>`;
+        }
+
+        case 'mroot': {
+          const base = mathmlNodeToOmml(children[0]);
+          const deg = mathmlNodeToOmml(children[1]);
+          return `<m:rad><m:deg>${deg}</m:deg><m:e>${base}</m:e></m:rad>`;
+        }
+
+        case 'mover': {
+          const base = mathmlNodeToOmml(children[0]);
+          const over = mathmlNodeToOmml(children[1]);
+          return `<m:limUpp><m:e>${base}</m:e><m:lim>${over}</m:lim></m:limUpp>`;
+        }
+
+        case 'munder': {
+          const base = mathmlNodeToOmml(children[0]);
+          const under = mathmlNodeToOmml(children[1]);
+          return `<m:limLow><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow>`;
+        }
+
+        case 'munderover': {
+          const base = mathmlNodeToOmml(children[0]);
+          const under = mathmlNodeToOmml(children[1]);
+          const over = mathmlNodeToOmml(children[2]);
+          return `<m:limUpp><m:e><m:limLow><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow></m:e><m:lim>${over}</m:lim></m:limUpp>`;
+        }
+
+        case 'mfenced': {
+          const open = node.getAttribute('open') || '(';
+          const close = node.getAttribute('close') || ')';
+          const inner = children.map(mathmlNodeToOmml).join('');
+          return `<m:d><m:dPr><m:begChr m:val="${escapeXml(open)}"/><m:endChr m:val="${escapeXml(close)}"/></m:dPr><m:e>${inner}</m:e></m:d>`;
+        }
+
+        default:
+          return children.map(mathmlNodeToOmml).join('');
+      }
+    }
+
+    // LaTeX -> KaTeX MathML -> Word Conditional OMML Bloğu (<!--[if gte msEquation 12]><m:oMath>...)
+    function buildWordEquationHtml(tex, displayMode) {
       const rawMathML = katex.renderToString(tex, {
         displayMode: displayMode,
         output: 'mathml',
         throwOnError: false
       });
 
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = rawMathML;
-      const mathEl = tempDiv.querySelector('math');
-      if (!mathEl) return tex;
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(rawMathML, 'text/html');
+      const mathEl = doc.querySelector('math');
+      if (!mathEl) return escapeXml(tex);
 
-      // KaTeX <annotation> temizliği
-      mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
-      const semantics = mathEl.querySelector('semantics');
-      if (semantics) {
-        while (semantics.firstChild) {
-          mathEl.insertBefore(semantics.firstChild, semantics);
-        }
-        semantics.remove();
-      }
+      const ommlInner = mathmlNodeToOmml(mathEl);
+      const oMathBlock = displayMode
+        ? `<m:oMathPara><m:oMath>${ommlInner}</m:oMath></m:oMathPara>`
+        : `<m:oMath>${ommlInner}</m:oMath>`;
 
-      mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
-      const cleanMathMLString = mathEl.outerHTML;
-
-      // mathml2omml kütüphanesi yüklüyse doğrudan Word'ün kendi <m:oMath> etiketine çevir
-      if (window.mathml2omml && typeof window.mathml2omml.mml2omml === 'function') {
-        let omml = window.mathml2omml.mml2omml(cleanMathMLString);
-        if (displayMode) {
-          return `<m:oMathPara>${omml}</m:oMathPara>`;
-        }
-        return omml;
-      }
-
-      return cleanMathMLString;
+      // Word'ün HTML panosundan yerel denklem nesnesi olarak okuduğu resmi Office formatı
+      return `<!--[if gte msEquation 12]>${oMathBlock}<![endif]-->`;
     }
 
     function renderContent(markdownText) {
       const mathBlocks = [];
 
-      // $ ... $ ve $$ ... $$ bloklarına göre ayır
       let protectedText = markdownText
         .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
           const id = `@@MATH_BLOCK_${mathBlocks.length}@@`;
@@ -531,7 +630,7 @@
         const placeholder = item.display ? `@@MATH_BLOCK_${index}@@` : `@@MATH_INLINE_${index}@@`;
 
         let renderedPreview = '';
-        let renderedWordOMML = '';
+        let renderedWordEq = '';
 
         try {
           renderedPreview = katex.renderToString(item.tex, {
@@ -539,14 +638,14 @@
             throwOnError: false
           });
 
-          renderedWordOMML = buildWordOMML(item.tex, item.display);
+          renderedWordEq = buildWordEquationHtml(item.tex, item.display);
         } catch (err) {
           renderedPreview = `<code>${item.tex}</code>`;
-          renderedWordOMML = item.tex;
+          renderedWordEq = escapeXml(item.tex);
         }
 
         previewHtml = previewHtml.replace(placeholder, renderedPreview);
-        wordHtml = wordHtml.replace(placeholder, renderedWordOMML);
+        wordHtml = wordHtml.replace(placeholder, renderedWordEq);
       });
 
       return { previewHtml, wordHtml };
