@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lab Raporu Word Dönüştürücü</title>
+  
+  <!-- KaTeX & Kimya (mhchem) Eklentisi -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
+  
+  <!-- Markdown Parser (Marked) -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #334155;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background-color: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand h1 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .badge {
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .toggle-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggle-label input {
+      accent-color: var(--primary);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    .btn {
+      background-color: var(--primary);
+      color: white;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover {
+      background-color: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .btn-secondary:hover {
+      background-color: #475569;
+    }
+
+    .btn-success {
+      background-color: var(--success) !important;
+      color: #064e3b !important;
+      font-weight: 600;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 20px;
+      padding: 20px 24px;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    @media (max-width: 900px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        overflow-y: auto;
+        height: auto;
+      }
+      body {
+        height: auto;
+      }
+    }
+
+    .panel {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    textarea {
+      flex: 1;
+      width: 100%;
+      background-color: transparent;
+      border: none;
+      color: var(--text);
+      padding: 16px;
+      font-family: "JetBrains Mono", "Fira Code", monospace;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      resize: none;
+      outline: none;
+    }
+
+    textarea::placeholder {
+      color: #64748b;
+    }
+
+    .cards-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .section-card {
+      background-color: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+
+    .section-card:hover {
+      border-color: #475569;
+    }
+
+    .card-header {
+      background-color: rgba(30, 41, 59, 0.7);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    .card-body {
+      padding: 16px;
+      font-size: 0.95rem;
+      color: #cbd5e1;
+      overflow-x: auto;
+    }
+
+    /* Önizleme içi tipografi */
+    .card-body p { margin-bottom: 10px; }
+    .card-body p:last-child { margin-bottom: 0; }
+    .card-body ul, .card-body ol { margin-left: 20px; margin-bottom: 10px; }
+    .card-body li { margin-bottom: 4px; }
+    .card-body strong { color: #f8fafc; }
+    .card-body table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 0.88rem;
+    }
+    .card-body th, .card-body td {
+      border: 1px solid #475569;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .card-body th {
+      background-color: #1e293b;
+      color: #f8fafc;
+    }
+
+    .empty-state {
+      text-align: center;
+      color: var(--text-muted);
+      margin: auto;
+      padding: 40px 20px;
+      font-size: 0.9rem;
+    }
+
+    .file-input {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <h1>Lab Raporu Word Dönüştürücü</h1>
+      <span class="badge">LaTeX → Word MathML</span>
+    </div>
+
+    <div class="controls">
+      <label class="toggle-label" title="Kopyalarken bölüm başlığını da Word'e aktarır">
+        <input type="checkbox" id="includeTitleCheckbox" checked />
+        Başlığı da kopyala
+      </label>
+
+      <input type="file" id="mdFileInput" class="file-input" accept=".md,.txt" />
+      <button class="btn btn-secondary" onclick="document.getElementById('mdFileInput').click()">
+        📄 .md Dosyası Yükle
+      </button>
+
+      <button class="btn" id="copyAllBtn" onclick="copyAllSections()">
+        📋 Tüm Raporu Word'e Kopyala
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Sol Panel: Ham Metin Girişi -->
+    <section class="panel">
+      <div class="panel-header">
+        <span>LLM Çıktısı (Markdown + LaTeX)</span>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.78rem;" onclick="loadSample()">Örnek Doldur</button>
+          <button class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.78rem;" onclick="clearInput()">Temizle</button>
+        </div>
+      </div>
+      <textarea id="rawInput" placeholder="ChatGPT, Claude veya Gemini'den kopyaladığın metni buraya yapıştır..."></textarea>
+    </section>
+
+    <!-- Sağ Panel: Bölüm Kartları -->
+    <section class="panel">
+      <div class="panel-header">
+        <span id="sectionCount">Bölümler (0)</span>
+        <span style="font-weight: 400; font-size: 0.78rem;">Word'de doğrudan Ctrl+V ile yapıştırın</span>
+      </div>
+      <div class="cards-container" id="cardsContainer">
+        <div class="empty-state">
+          Sol tarafa LLM çıktısını yapıştırdığında rapor otomatik olarak bölümlere ayrılacaktır.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const rawInput = document.getElementById('rawInput');
+    const cardsContainer = document.getElementById('cardsContainer');
+    const sectionCount = document.getElementById('sectionCount');
+    const includeTitleCheckbox = document.getElementById('includeTitleCheckbox');
+    const mdFileInput = document.getElementById('mdFileInput');
+
+    let parsedSections = [];
+
+    // Dosya yükleme desteği (.md / .txt)
+    mdFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        rawInput.value = ev.target.result;
+        processMarkdown();
+      };
+      reader.readAsText(file);
+    });
+
+    // Metin değiştiğinde anlık parse et
+    rawInput.addEventListener('input', processMarkdown);
+
+    // Metni ana başlıklara göre bölümlere ayırır
+    function splitIntoSections(text) {
+      const lines = text.split('\n');
+      const sections = [];
+      let currentTitle = 'Genel İçerik';
+      let currentLines = [];
+
+      // Yakalanacak ana başlık desenleri:
+      // 1) # Başlık veya ## Başlık
+      // 2) 1- Objective, 1. Objective, 2) Calculations (satır başında, büyük harfle başlayan kısa ana başlıklar)
+      const mdHeadingRegex = /^#{1,3}\s+(.+)$/;
+      const numberedHeadingRegex = /^(\d+[\-\.\)]\s+[A-ZÇĞİÖŞÜa-zçğıöşü\s\&\/]{2,60})$/;
+
+      lines.forEach((line) => {
+        const trimmed = line.trim();
+        const mdMatch = trimmed.match(mdHeadingRegex);
+        const numMatch = !mdMatch && trimmed.length < 65 && !trimmed.includes('$') ? trimmed.match(numberedHeadingRegex) : null;
+
+        if (mdMatch || numMatch) {
+          if (currentLines.join('\n').trim().length > 0) {
+            sections.push({
+              title: currentTitle,
+              content: currentLines.join('\n').trim()
+            });
+          }
+          currentTitle = (mdMatch ? mdMatch[1] : numMatch[1]).replace(/\*\*/g, '').trim();
+          currentLines = [];
+        } else {
+          currentLines.push(line);
+        }
+      });
+
+      if (currentLines.join('\n').trim().length > 0) {
+        sections.push({
+          title: currentTitle,
+          content: currentLines.join('\n').trim()
+        });
+      }
+
+      return sections;
+    }
+
+    // Markdown ve LaTeX'i hem Önizleme HTML'ine hem de Saf Word MathML HTML'ine çevirir
+    function renderContent(markdownText) {
+      const mathBlocks = [];
+
+      // 1. Adım: Blok ($$...$$ veya \[...\]) ve Satır içi ($...$ veya \(...\)) formülleri yer tutucularla koru
+      let protectedText = markdownText
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+          const id = `@@MATH_BLOCK_${mathBlocks.length}@@`;
+          mathBlocks.push({ tex: tex.trim(), display: true });
+          return `\n\n${id}\n\n`;
+        })
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => {
+          const id = `@@MATH_BLOCK_${mathBlocks.length}@@`;
+          mathBlocks.push({ tex: tex.trim(), display: true });
+          return `\n\n${id}\n\n`;
+        })
+        .replace(/\\\((.+?)\\\)/g, (_, tex) => {
+          const id = `@@MATH_INLINE_${mathBlocks.length}@@`;
+          mathBlocks.push({ tex: tex.trim(), display: false });
+          return id;
+        })
+        .replace(/\$([^\$\n]+?)\$/g, (_, tex) => {
+          const id = `@@MATH_INLINE_${mathBlocks.length}@@`;
+          mathBlocks.push({ tex: tex.trim(), display: false });
+          return id;
+        });
+
+      // 2. Adım: Kalan Markdown'ı HTML'e çevir
+      let baseHtml = marked.parse(protectedText, { breaks: true });
+
+      let previewHtml = baseHtml;
+      let wordHtml = baseHtml;
+
+      // 3. Adım: Yer tutucuları KaTeX ile render et
+      mathBlocks.forEach((item, index) => {
+        const placeholder = item.display ? `@@MATH_BLOCK_${index}@@` : `@@MATH_INLINE_${index}@@`;
+
+        let renderedPreview = '';
+        let renderedWordMathML = '';
+
+        try {
+          // Tarayıcı önizlemesi için standart HTML+MathML
+          renderedPreview = katex.renderToString(item.tex, {
+            displayMode: item.display,
+            throwOnError: false
+          });
+
+          // Word panosu için YALNIZCA saf MathML (<math>...</math>)
+          renderedWordMathML = katex.renderToString(item.tex, {
+            displayMode: item.display,
+            output: 'mathml',
+            throwOnError: false
+          });
+
+          // KaTeX'in dış sarmalayıcı <span class="katex"> etiketini temizleyip saf <math> etiketini al
+          const tempDiv = document.createElement('div');
+          tempDiv.innerHTML = renderedWordMathML;
+          const mathEl = tempDiv.querySelector('math');
+          if (mathEl) {
+            mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
+            renderedWordMathML = mathEl.outerHTML;
+          }
+        } catch (err) {
+          renderedPreview = `<code>${item.tex}</code>`;
+          renderedWordMathML = item.tex;
+        }
+
+        previewHtml = previewHtml.replace(placeholder, renderedPreview);
+        wordHtml = wordHtml.replace(placeholder, renderedWordMathML);
+      });
+
+      return { previewHtml, wordHtml };
+    }
+
+    function processMarkdown() {
+      const text = rawInput.value;
+      if (!text.trim()) {
+        parsedSections = [];
+        sectionCount.textContent = 'Bölümler (0)';
+        cardsContainer.innerHTML = `
+          <div class="empty-state">
+            Sol tarafa LLM çıktısını yapıştırdığında rapor otomatik olarak bölümlere ayrılacaktır.
+          </div>`;
+        return;
+      }
+
+      const rawSections = splitIntoSections(text);
+      parsedSections = rawSections.map((sec) => {
+        const { previewHtml, wordHtml } = renderContent(sec.content);
+        return {
+          title: sec.title,
+          rawContent: sec.content,
+          previewHtml,
+          wordHtml
+        };
+      });
+
+      sectionCount.textContent = `Bölümler (${parsedSections.length})`;
+      renderCards();
+    }
+
+    function renderCards() {
+      cardsContainer.innerHTML = '';
+
+      parsedSections.forEach((sec, idx) => {
+        const card = document.createElement('div');
+        card.className = 'section-card';
+
+        card.innerHTML = `
+          <div class="card-header">
+            <span class="card-title">${escapeHtml(sec.title)}</span>
+            <button class="btn" id="copyBtn-${idx}" onclick="copySection(${idx})">
+              Word İçin Kopyala
+            </button>
+          </div>
+          <div class="card-body">
+            ${sec.previewHtml}
+          </div>
+        `;
+
+        cardsContainer.appendChild(card);
+      });
+    }
+
+    // Word uyumlu XML/HTML sarmalayıcı ile panoya yazma
+    async function writeWordClipboard(htmlBody, plainText, buttonEl) {
+      const fullWordDocument = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office"
+              xmlns:w="urn:schemas-microsoft-com:office:word"
+              xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
+              xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="utf-8">
+          <style>
+            body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
+            table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
+            th, td { border: 1px solid #000000; padding: 4pt 6pt; }
+            th { background-color: #f2f2f2; font-weight: bold; }
+          </style>
+        </head>
+        <body>
+          ${htmlBody}
+        </body>
+        </html>
+      `;
+
+      try {
+        const htmlBlob = new Blob([fullWordDocument], { type: 'text/html' });
+        const textBlob = new Blob([plainText], { type: 'text/plain' });
+
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': htmlBlob,
+            'text/plain': textBlob
+          })
+        ]);
+
+        if (buttonEl) {
+          const originalText = buttonEl.innerHTML;
+          buttonEl.classList.add('btn-success');
+          buttonEl.innerHTML = '✓ Kopyalandı!';
+          setTimeout(() => {
+            buttonEl.classList.remove('btn-success');
+            buttonEl.innerHTML = originalText;
+          }, 1800);
+        }
+      } catch (err) {
+        alert('Panoya kopyalama sırasında bir hata oluştu: ' + err.message);
+      }
+    }
+
+    function copySection(index) {
+      const sec = parsedSections[index];
+      if (!sec) return;
+
+      const includeTitle = includeTitleCheckbox.checked;
+      const htmlContent = includeTitle
+        ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}`
+        : sec.wordHtml;
+
+      const plainContent = includeTitle
+        ? `${sec.title}\n\n${sec.rawContent}`
+        : sec.rawContent;
+
+      const btn = document.getElementById(`copyBtn-${index}`);
+      writeWordClipboard(htmlContent, plainContent, btn);
+    }
+
+    function copyAllSections() {
+      if (parsedSections.length === 0) return;
+
+      const includeTitle = includeTitleCheckbox.checked;
+      const combinedHtml = parsedSections
+        .map((sec) => (includeTitle ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}` : sec.wordHtml))
+        .join('<br/>\n');
+
+      const combinedPlain = parsedSections
+        .map((sec) => (includeTitle ? `${sec.title}\n\n${sec.rawContent}` : sec.rawContent))
+        .join('\n\n---\n\n');
+
+      const btn = document.getElementById('copyAllBtn');
+      writeWordClipboard(combinedHtml, combinedPlain, btn);
+    }
+
+    function clearInput() {
+      rawInput.value = '';
+      processMarkdown();
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function loadSample() {
+      rawInput.value = `# 1. Objective
+The purpose of this experiment is to determine the molarity of an unknown $\\ce{HCl}$ solution by titrating it against a standardized $\\ce{NaOH}$ solution using phenolphthalein as an indicator.
+
+# 2. Calculations
+The neutralization reaction between hydrochloric acid and sodium hydroxide proceeds in a $1:1$ molar ratio:
+
+$$\\ce{HCl(aq) + NaOH(aq) -> NaCl(aq) + H2O(l)}$$
+
+Using the average volume of $\\ce{NaOH}$ consumed ($V_{\\text{avg}} = 17.20\\text{ mL}$), the unknown concentration is calculated as follows:
+
+$$M_{\\ce{HCl}} = \\frac{5 \\times 0.02392 \\times 17.20}{25.00} = 0.08228 \\pm 0.00031\\text{ mol L}^{-1}$$
+
+* **Trial 1:** $17.15\\text{ mL}$
+* **Trial 2:** $17.25\\text{ mL}$
+
+# 3. Discussion & Error Analysis
+Minor deviations in the calculated molarity ($0.08228\\text{ mol L}^{-1}$) may arise from parallax error while reading the burette meniscus or slight overshooting of the faint pink endpoint.`;
+      processMarkdown();
+    }
+
+    // Sayfa yüklendiğinde KaTeX hazır olunca varsa içeriği render et
+    window.addEventListener('load', () => {
+      if (rawInput.value.trim()) {
+        processMarkdown();
+      }
+    });
+  </script>
+</body>
+</html>
