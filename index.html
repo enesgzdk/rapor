@@ -281,6 +281,19 @@
       display: none;
     }
 
+    /* Word panosu için geçici gizli DOM alanı */
+    #clipboardSandbox {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      opacity: 0;
+      pointer-events: none;
+      background: white;
+      color: black;
+      font-family: 'Calibri', 'Times New Roman', sans-serif;
+      font-size: 11pt;
+    }
+
     @media (max-width: 900px) {
       body {
         height: auto;
@@ -385,12 +398,16 @@
     </section>
   </main>
 
+  <!-- Canlı MathML DOM kopyalama alanı -->
+  <div id="clipboardSandbox" contenteditable="true"></div>
+
   <script>
     const rawInput = document.getElementById('rawInput');
     const cardsContainer = document.getElementById('cardsContainer');
     const sectionCount = document.getElementById('sectionCount');
     const includeTitleCheckbox = document.getElementById('includeTitleCheckbox');
     const mdFileInput = document.getElementById('mdFileInput');
+    const clipboardSandbox = document.getElementById('clipboardSandbox');
 
     let parsedSections = [];
 
@@ -467,7 +484,6 @@
       const mathEl = tempDiv.querySelector('math');
       if (!mathEl) return tex;
 
-      // <annotation> etiketini sil ve <semantics> sarmalayıcısını çözerek <mrow>'u doğrudan <math> altına koy
       mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
       const semantics = mathEl.querySelector('semantics');
       if (semantics) {
@@ -477,7 +493,6 @@
         semantics.remove();
       }
 
-      // Word'ün en kararlı tanıdığı temiz <math> yapısı
       const cleanMath = document.createElement('math');
       cleanMath.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
       if (displayMode) {
@@ -602,35 +617,39 @@
       });
     }
 
-    async function writeWordClipboard(htmlBody, plainText, buttonEl, cardEl) {
-      // Word'ün MathML'i denklem olarak tanıması için doğrudan body/fragment içinde temiz <math> basıyoruz
-      const fullWordDocument = `<html>
-<head>
-<meta charset="utf-8">
-<style>
-  body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
-  table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
-  th, td { border: 1px solid #000000; padding: 4pt 6pt; }
-  th { background-color: #f2f2f2; font-weight: bold; }
-</style>
-</head>
-<body>
-<!--StartFragment-->
-${htmlBody}
-<!--EndFragment-->
-</body>
-</html>`;
-
+    // Canlı MathML DOM düğümlerini tarayıcının yerel seçimiyle (execCommand) panoya aktarır
+    function writeWordClipboard(htmlBody, buttonEl, cardEl) {
       try {
-        const htmlBlob = new Blob([fullWordDocument], { type: 'text/html' });
-        const textBlob = new Blob([plainText], { type: 'text/plain' });
+        clipboardSandbox.innerHTML = htmlBody;
 
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'text/html': htmlBlob,
-            'text/plain': textBlob
-          })
-        ]);
+        // Tablolara Word kenarlık stilleri uygula
+        clipboardSandbox.querySelectorAll('table').forEach(table => {
+          table.style.borderCollapse = 'collapse';
+          table.style.width = '100%';
+        });
+        clipboardSandbox.querySelectorAll('th, td').forEach(cell => {
+          cell.style.border = '1px solid #000000';
+          cell.style.padding = '4pt 6pt';
+        });
+        clipboardSandbox.querySelectorAll('th').forEach(th => {
+          th.style.backgroundColor = '#f2f2f2';
+          th.style.fontWeight = 'bold';
+        });
+
+        // Sandbox içeriğini seç ve tarayıcının yerel zengin metin/MathML kopyalamasını tetikle
+        const range = document.createRange();
+        range.selectNodeContents(clipboardSandbox);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+
+        const success = document.execCommand('copy');
+        selection.removeAllRanges();
+        clipboardSandbox.innerHTML = '';
+
+        if (!success) {
+          throw new Error('Tarayıcı kopyalama komutunu engelledi.');
+        }
 
         if (buttonEl) {
           const originalText = 'Word İçin Kopyala';
@@ -658,13 +677,9 @@ ${htmlBody}
         ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}`
         : sec.wordHtml;
 
-      const plainContent = includeTitle
-        ? `${sec.title}\n\n${sec.rawContent}`
-        : sec.rawContent;
-
       const btn = document.getElementById(`copyBtn-${index}`);
       const card = document.getElementById(`card-${index}`);
-      writeWordClipboard(htmlContent, plainContent, btn, card);
+      writeWordClipboard(htmlContent, btn, card);
     }
 
     function copyAllSections() {
@@ -675,12 +690,8 @@ ${htmlBody}
         .map((sec) => (includeTitle ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}` : sec.wordHtml))
         .join('\n');
 
-      const combinedPlain = parsedSections
-        .map((sec) => (includeTitle ? `${sec.title}\n\n${sec.rawContent}` : sec.rawContent))
-        .join('\n\n');
-
       const btn = document.getElementById('copyAllBtn');
-      writeWordClipboard(combinedHtml, combinedPlain, btn, null);
+      writeWordClipboard(combinedHtml, btn, null);
     }
 
     function clearInput() {
