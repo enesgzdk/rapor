@@ -247,7 +247,6 @@
       overflow-x: auto;
     }
 
-    /* Önizleme içi tipografi */
     .card-body p { margin-bottom: 10px; }
     .card-body p:last-child { margin-bottom: 0; }
     .card-body ul, .card-body ol { margin-left: 20px; margin-bottom: 10px; }
@@ -408,7 +407,6 @@
 
     rawInput.addEventListener('input', processMarkdown);
 
-    // Bölüm başı ve sonundaki gereksiz yatay çizgileri (---, ***, ___) temizler
     function cleanSectionContent(text) {
       return text
         .replace(/^(\s*[-*_]{3,}\s*\n)+/g, '')
@@ -456,7 +454,7 @@
       return sections;
     }
 
-    // KaTeX MathML çıktısından Word'ün çift yazdırdığı <annotation> etiketini temizler
+    // Word'ün yerel denklem kutusu (OMML) olarak tanıması için <semantics> koruyup sadece <annotation> temizler
     function buildCleanWordMathML(tex, displayMode) {
       const rawMathML = katex.renderToString(tex, {
         displayMode: displayMode,
@@ -469,19 +467,13 @@
       const mathEl = tempDiv.querySelector('math');
       if (!mathEl) return tex;
 
-      // Word'ün ham LaTeX metnini yanına basmasına neden olan <annotation> etiketlerini sil
+      // Sadece ham LaTeX kaynağını basan <annotation> etiketini sil (<semantics> ve <mrow> korunsun)
       mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
-
-      // <semantics> sarmalayıcısını çözüp doğrudan içindeki MathML ağacını <math> altına al
-      const semantics = mathEl.querySelector('semantics');
-      if (semantics) {
-        while (semantics.firstChild) {
-          mathEl.insertBefore(semantics.firstChild, semantics);
-        }
-        semantics.remove();
+      mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
+      if (displayMode) {
+        mathEl.setAttribute('display', 'block');
       }
 
-      mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
       return mathEl.outerHTML;
     }
 
@@ -510,7 +502,6 @@
           return id;
         });
 
-      // Markdown'ı HTML'e çevir ve içindeki olası <hr> çizgilerini tamamen kaldır
       let baseHtml = marked.parse(protectedText, { breaks: true })
         .replace(/<hr\s*\/?>/gi, '');
 
@@ -601,25 +592,26 @@
     }
 
     async function writeWordClipboard(htmlBody, plainText, buttonEl, cardEl) {
-      const fullWordDocument = `
-        <html xmlns:o="urn:schemas-microsoft-com:office:office"
-              xmlns:w="urn:schemas-microsoft-com:office:word"
-              xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
-              xmlns="http://www.w3.org/TR/REC-html40">
-        <head>
-          <meta charset="utf-8">
-          <style>
-            body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
-            table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
-            th, td { border: 1px solid #000000; padding: 4pt 6pt; }
-            th { background-color: #f2f2f2; font-weight: bold; }
-          </style>
-        </head>
-        <body>
-          ${htmlBody}
-        </body>
-        </html>
-      `;
+      const fullWordDocument = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
+    table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
+    th, td { border: 1px solid #000000; padding: 4pt 6pt; }
+    th { background-color: #f2f2f2; font-weight: bold; }
+  </style>
+</head>
+<body>
+<!--StartFragment-->
+${htmlBody}
+<!--EndFragment-->
+</body>
+</html>`;
 
       try {
         const htmlBlob = new Blob([fullWordDocument], { type: 'text/html' });
