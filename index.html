@@ -341,7 +341,7 @@
 
     <div class="controls">
       <label class="toggle-label" title="Kopyalarken bölüm başlığını da Word'e aktarır">
-        <input type="checkbox" id="includeTitleCheckbox" checked />
+        <input type="checkbox" id="includeTitleCheckbox" />
         Başlığı da kopyala
       </label>
 
@@ -454,7 +454,7 @@
       return sections;
     }
 
-    // Word'ün yerel denklem kutusu (OMML) olarak tanıması için <semantics> koruyup sadece <annotation> temizler
+    // Tam olarak <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow>...</mrow></math> çıktısı üretir
     function buildCleanWordMathML(tex, displayMode) {
       const rawMathML = katex.renderToString(tex, {
         displayMode: displayMode,
@@ -467,14 +467,25 @@
       const mathEl = tempDiv.querySelector('math');
       if (!mathEl) return tex;
 
-      // Sadece ham LaTeX kaynağını basan <annotation> etiketini sil (<semantics> ve <mrow> korunsun)
+      // <annotation> etiketini sil ve <semantics> sarmalayıcısını çözerek <mrow>'u doğrudan <math> altına koy
       mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
-      mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
-      if (displayMode) {
-        mathEl.setAttribute('display', 'block');
+      const semantics = mathEl.querySelector('semantics');
+      if (semantics) {
+        while (semantics.firstChild) {
+          mathEl.insertBefore(semantics.firstChild, semantics);
+        }
+        semantics.remove();
       }
 
-      return mathEl.outerHTML;
+      // Word'ün en kararlı tanıdığı temiz <math> yapısı
+      const cleanMath = document.createElement('math');
+      cleanMath.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
+      if (displayMode) {
+        cleanMath.setAttribute('display', 'block');
+      }
+      cleanMath.innerHTML = mathEl.innerHTML;
+
+      return cleanMath.outerHTML;
     }
 
     function renderContent(markdownText) {
@@ -592,19 +603,16 @@
     }
 
     async function writeWordClipboard(htmlBody, plainText, buttonEl, cardEl) {
-      const fullWordDocument = `<!DOCTYPE html>
-<html xmlns:o="urn:schemas-microsoft-com:office:office"
-      xmlns:w="urn:schemas-microsoft-com:office:word"
-      xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
-      xmlns="http://www.w3.org/TR/REC-html40">
+      // Word'ün MathML'i denklem olarak tanıması için doğrudan body/fragment içinde temiz <math> basıyoruz
+      const fullWordDocument = `<html>
 <head>
-  <meta charset="utf-8">
-  <style>
-    body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
-    table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
-    th, td { border: 1px solid #000000; padding: 4pt 6pt; }
-    th { background-color: #f2f2f2; font-weight: bold; }
-  </style>
+<meta charset="utf-8">
+<style>
+  body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
+  table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
+  th, td { border: 1px solid #000000; padding: 4pt 6pt; }
+  th { background-color: #f2f2f2; font-weight: bold; }
+</style>
 </head>
 <body>
 <!--StartFragment-->
