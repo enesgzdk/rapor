@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Lab Raporu Word Dönüştürücü</title>
   
-  <!-- KaTeX & Kimya (mhchem) Eklentisi -->
+  <!-- KaTeX & Kimya (mhchem) Eklentisi (Mobilde gecikme olmaması için senkron) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
 
   <!-- Markdown Parser (Marked) & JSZip (.docx üretimi için) -->
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -388,7 +388,7 @@
     <section class="panel result-panel">
       <div class="panel-header">
         <span id="sectionCount">2. Önizleme & Bölümler (0)</span>
-        <span style="font-weight: 400; font-size: 0.78rem;">Tüm formüller için üstten .docx indirin</span>
+        <span style="font-weight: 400; font-size: 0.78rem;">Formüllü Word için üstten .docx indirin</span>
       </div>
       <div class="cards-container" id="cardsContainer">
         <div class="empty-state">
@@ -475,13 +475,15 @@
         .replace(/"/g, '&quot;');
     }
 
-    // MathML -> Word OpenXML (<m:oMath>) dönüştürücüsü
+    // Mobil Word & iOS QuickLook ile %100 uyumlu katı XML OMML üreticisi
     function mathmlNodeToOmml(node) {
       if (!node) return '';
+      const mathFont = '<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>';
+
       if (node.nodeType === Node.TEXT_NODE) {
         const txt = node.textContent;
         if (!txt || !txt.trim()) return '';
-        return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t xml:space="preserve">${escapeXml(txt)}</m:t></m:r>`;
+        return `<m:r>${mathFont}<m:t xml:space="preserve">${escapeXml(txt)}</m:t></m:r>`;
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
 
@@ -506,84 +508,84 @@
         case 'mi': {
           const text = node.textContent;
           const styleAttr = text.length > 1 ? '<m:sty m:val="p"/>' : '';
-          return `<m:r><m:rPr>${styleAttr}</m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
+          return `<m:r><m:rPr>${styleAttr}</m:rPr>${mathFont}<m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
         }
 
         case 'mn':
         case 'mo':
         case 'ms': {
           const text = node.textContent;
-          return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
+          return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr>${mathFont}<m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
         }
 
         case 'mtext': {
           const text = node.textContent;
-          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
+          return `<m:r><m:rPr><m:nor/></m:rPr>${mathFont}<m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
         }
 
         case 'mspace':
-          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> </m:t></m:r>`;
+          return `<m:r><m:rPr><m:nor/></m:rPr>${mathFont}<m:t xml:space="preserve"> </m:t></m:r>`;
 
         case 'msub': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:sSub><m:sSubPr><m:ctrlPr/></m:sSubPr><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
+          const base = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const sub = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:sSub><m:sSubPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:sSubPr><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
         }
 
         case 'msup': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const sup = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:sSup><m:sSupPr><m:ctrlPr/></m:sSupPr><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
+          const base = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const sup = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:sSup><m:sSupPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:sSupPr><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
         }
 
         case 'msubsup': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          const sup = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:sSubSup><m:sSubSupPr><m:ctrlPr/></m:sSubSupPr><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
+          const base = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const sub = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const sup = mathmlNodeToOmml(children[2]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:sSubSup><m:sSubSupPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:sSubSupPr><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
         }
 
         case 'mfrac': {
-          const num = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const den = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:f><m:fPr><m:ctrlPr/></m:fPr><m:num>${num}</m:num><m:den>${den}</m:den></m:f>`;
+          const num = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const den = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:f><m:fPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:fPr><m:num>${num}</m:num><m:den>${den}</m:den></m:f>`;
         }
 
         case 'msqrt': {
-          const rad = children.map(mathmlNodeToOmml).join('') || '<m:r><m:t></m:t></m:r>';
-          return `<m:rad><m:radPr><m:degHide m:val="1"/><m:ctrlPr/></m:radPr><m:deg/><m:e>${rad}</m:e></m:rad>`;
+          const rad = children.map(mathmlNodeToOmml).join('') || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:rad><m:radPr><m:degHide m:val="1"/><m:ctrlPr>${mathFont}</m:ctrlPr></m:radPr><m:deg/><m:e>${rad}</m:e></m:rad>`;
         }
 
         case 'mroot': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const deg = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:rad><m:radPr><m:ctrlPr/></m:radPr><m:deg>${deg}</m:deg><m:e>${base}</m:e></m:rad>`;
+          const base = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const deg = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:rad><m:radPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:radPr><m:deg>${deg}</m:deg><m:e>${base}</m:e></m:rad>`;
         }
 
         case 'mover': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const over = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e>${base}</m:e><m:lim>${over}</m:lim></m:limUpp>`;
+          const base = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const over = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:limUpp><m:limUppPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:limUppPr><m:e>${base}</m:e><m:lim>${over}</m:lim></m:limUpp>`;
         }
 
         case 'munder': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow>`;
+          const base = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const under = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:limLow><m:limLowPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow>`;
         }
 
         case 'munderover': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          const over = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e><m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow></m:e><m:lim>${over}</m:lim></m:limUpp>`;
+          const base = mathmlNodeToOmml(children[0]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const under = mathmlNodeToOmml(children[1]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          const over = mathmlNodeToOmml(children[2]) || `<m:r>${mathFont}<m:t></m:t></m:r>`;
+          return `<m:limUpp><m:limUppPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:limUppPr><m:e><m:limLow><m:limLowPr><m:ctrlPr>${mathFont}</m:ctrlPr></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow></m:e><m:lim>${over}</m:lim></m:limUpp>`;
         }
 
         case 'mfenced': {
           const open = node.getAttribute('open') || '(';
           const close = node.getAttribute('close') || ')';
           const inner = children.map(mathmlNodeToOmml).join('');
-          return `<m:d><m:dPr><m:begChr m:val="${escapeXml(open)}"/><m:endChr m:val="${escapeXml(close)}"/><m:ctrlPr/></m:dPr><m:e>${inner}</m:e></m:d>`;
+          return `<m:d><m:dPr><m:begChr m:val="${escapeXml(open)}"/><m:endChr m:val="${escapeXml(close)}"/><m:ctrlPr>${mathFont}</m:ctrlPr></m:dPr><m:e>${inner}</m:e></m:d>`;
         }
 
         default:
@@ -599,10 +601,11 @@
           throwOnError: false
         });
 
+        // HTML yerine katı XML parser kullan (mobil uyumluluk için kritik)
         const parser = new DOMParser();
-        const doc = parser.parseFromString(rawMathML, 'text/html');
+        const doc = parser.parseFromString(rawMathML, 'application/xml');
         const mathEl = doc.querySelector('math');
-        if (!mathEl) {
+        if (!mathEl || doc.querySelector('parsererror')) {
           return `<w:r><w:t xml:space="preserve">${escapeXml(tex)}</w:t></w:r>`;
         }
 
@@ -629,7 +632,6 @@
             const text = child.textContent;
             if (!text) return;
 
-            // Metin içindeki @@OMML_INLINE_X@@ yer tutucularını ayır
             const parts = text.split(/(@@OMML_INLINE_\d+@@)/g);
             parts.forEach((part) => {
               if (!part) return;
@@ -892,7 +894,20 @@
       const includeTitle = includeTitleCheckbox.checked;
       const text = includeTitle ? `${sec.title}\n\n${sec.content}` : sec.content;
 
-      await navigator.clipboard.writeText(text);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (err) {
+        const tempArea = document.createElement('textarea');
+        tempArea.value = text;
+        tempArea.style.position = 'fixed';
+        tempArea.style.opacity = '0';
+        document.body.appendChild(tempArea);
+        tempArea.focus();
+        tempArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(tempArea);
+      }
+
       const btn = document.getElementById(`copyBtn-${index}`);
       const card = document.getElementById(`card-${index}`);
       if (btn) {
@@ -976,19 +991,16 @@
         wordFolder.file('styles.xml', stylesXml);
         wordFolder.folder('_rels').file('document.xml.rels', documentRelsXml);
 
-        const blob = await zip.generateAsync({
-          type: 'blob',
-          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-        });
+        const base64Data = await zip.generateAsync({ type: 'base64' });
+        const dataUrl = 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,' + base64Data;
 
-        const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = url;
+        a.href = dataUrl;
         a.download = 'Lab_Raporu_Formullu.docx';
+        a.target = '_blank';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        URL.revokeObjectURL(url);
 
         btn.innerHTML = '✓ İndirildi!';
         setTimeout(() => {
