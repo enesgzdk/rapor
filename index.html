@@ -10,6 +10,9 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
   
+  <!-- MathML -> Word OMML Dönüştürücü -->
+  <script src="https://cdn.jsdelivr.net/npm/mathml2omml@0.5.0/dist/index.umd.js"></script>
+
   <!-- Markdown Parser (Marked) -->
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 
@@ -281,19 +284,6 @@
       display: none;
     }
 
-    /* Word panosu için geçici gizli DOM alanı */
-    #clipboardSandbox {
-      position: fixed;
-      left: -9999px;
-      top: 0;
-      opacity: 0;
-      pointer-events: none;
-      background: white;
-      color: black;
-      font-family: 'Calibri', 'Times New Roman', sans-serif;
-      font-size: 11pt;
-    }
-
     @media (max-width: 900px) {
       body {
         height: auto;
@@ -349,7 +339,7 @@
   <header>
     <div class="brand">
       <h1>Lab Raporu Word Dönüştürücü</h1>
-      <span class="badge">LaTeX → Word MathML</span>
+      <span class="badge">LaTeX → Word OMML</span>
     </div>
 
     <div class="controls">
@@ -398,16 +388,12 @@
     </section>
   </main>
 
-  <!-- Canlı MathML DOM kopyalama alanı -->
-  <div id="clipboardSandbox" contenteditable="true"></div>
-
   <script>
     const rawInput = document.getElementById('rawInput');
     const cardsContainer = document.getElementById('cardsContainer');
     const sectionCount = document.getElementById('sectionCount');
     const includeTitleCheckbox = document.getElementById('includeTitleCheckbox');
     const mdFileInput = document.getElementById('mdFileInput');
-    const clipboardSandbox = document.getElementById('clipboardSandbox');
 
     let parsedSections = [];
 
@@ -471,8 +457,8 @@
       return sections;
     }
 
-    // Tam olarak <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow>...</mrow></math> çıktısı üretir
-    function buildCleanWordMathML(tex, displayMode) {
+    // LaTeX -> KaTeX MathML -> Word Native OMML (<m:oMath>)
+    function buildWordOMML(tex, displayMode) {
       const rawMathML = katex.renderToString(tex, {
         displayMode: displayMode,
         output: 'mathml',
@@ -484,6 +470,7 @@
       const mathEl = tempDiv.querySelector('math');
       if (!mathEl) return tex;
 
+      // KaTeX <annotation> temizliği
       mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
       const semantics = mathEl.querySelector('semantics');
       if (semantics) {
@@ -493,19 +480,25 @@
         semantics.remove();
       }
 
-      const cleanMath = document.createElement('math');
-      cleanMath.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
-      if (displayMode) {
-        cleanMath.setAttribute('display', 'block');
-      }
-      cleanMath.innerHTML = mathEl.innerHTML;
+      mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
+      const cleanMathMLString = mathEl.outerHTML;
 
-      return cleanMath.outerHTML;
+      // mathml2omml kütüphanesi yüklüyse doğrudan Word'ün kendi <m:oMath> etiketine çevir
+      if (window.mathml2omml && typeof window.mathml2omml.mml2omml === 'function') {
+        let omml = window.mathml2omml.mml2omml(cleanMathMLString);
+        if (displayMode) {
+          return `<m:oMathPara>${omml}</m:oMathPara>`;
+        }
+        return omml;
+      }
+
+      return cleanMathMLString;
     }
 
     function renderContent(markdownText) {
       const mathBlocks = [];
 
+      // $ ... $ ve $$ ... $$ bloklarına göre ayır
       let protectedText = markdownText
         .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
           const id = `@@MATH_BLOCK_${mathBlocks.length}@@`;
@@ -538,7 +531,7 @@
         const placeholder = item.display ? `@@MATH_BLOCK_${index}@@` : `@@MATH_INLINE_${index}@@`;
 
         let renderedPreview = '';
-        let renderedWordMathML = '';
+        let renderedWordOMML = '';
 
         try {
           renderedPreview = katex.renderToString(item.tex, {
@@ -546,14 +539,14 @@
             throwOnError: false
           });
 
-          renderedWordMathML = buildCleanWordMathML(item.tex, item.display);
+          renderedWordOMML = buildWordOMML(item.tex, item.display);
         } catch (err) {
           renderedPreview = `<code>${item.tex}</code>`;
-          renderedWordMathML = item.tex;
+          renderedWordOMML = item.tex;
         }
 
         previewHtml = previewHtml.replace(placeholder, renderedPreview);
-        wordHtml = wordHtml.replace(placeholder, renderedWordMathML);
+        wordHtml = wordHtml.replace(placeholder, renderedWordOMML);
       });
 
       return { previewHtml, wordHtml };
@@ -617,39 +610,37 @@
       });
     }
 
-    // Canlı MathML DOM düğümlerini tarayıcının yerel seçimiyle (execCommand) panoya aktarır
-    function writeWordClipboard(htmlBody, buttonEl, cardEl) {
+    async function writeWordClipboard(htmlBody, plainText, buttonEl, cardEl) {
+      const fullWordDocument = `<html xmlns:o="urn:schemas-microsoft-com:office:office"
+xmlns:w="urn:schemas-microsoft-com:office:word"
+xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
+xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
+  table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
+  th, td { border: 1px solid #000000; padding: 4pt 6pt; }
+  th { background-color: #f2f2f2; font-weight: bold; }
+</style>
+</head>
+<body>
+<!--StartFragment-->
+${htmlBody}
+<!--EndFragment-->
+</body>
+</html>`;
+
       try {
-        clipboardSandbox.innerHTML = htmlBody;
+        const htmlBlob = new Blob([fullWordDocument], { type: 'text/html' });
+        const textBlob = new Blob([plainText], { type: 'text/plain' });
 
-        // Tablolara Word kenarlık stilleri uygula
-        clipboardSandbox.querySelectorAll('table').forEach(table => {
-          table.style.borderCollapse = 'collapse';
-          table.style.width = '100%';
-        });
-        clipboardSandbox.querySelectorAll('th, td').forEach(cell => {
-          cell.style.border = '1px solid #000000';
-          cell.style.padding = '4pt 6pt';
-        });
-        clipboardSandbox.querySelectorAll('th').forEach(th => {
-          th.style.backgroundColor = '#f2f2f2';
-          th.style.fontWeight = 'bold';
-        });
-
-        // Sandbox içeriğini seç ve tarayıcının yerel zengin metin/MathML kopyalamasını tetikle
-        const range = document.createRange();
-        range.selectNodeContents(clipboardSandbox);
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-
-        const success = document.execCommand('copy');
-        selection.removeAllRanges();
-        clipboardSandbox.innerHTML = '';
-
-        if (!success) {
-          throw new Error('Tarayıcı kopyalama komutunu engelledi.');
-        }
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': htmlBlob,
+            'text/plain': textBlob
+          })
+        ]);
 
         if (buttonEl) {
           const originalText = 'Word İçin Kopyala';
@@ -677,9 +668,13 @@
         ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}`
         : sec.wordHtml;
 
+      const plainContent = includeTitle
+        ? `${sec.title}\n\n${sec.rawContent}`
+        : sec.rawContent;
+
       const btn = document.getElementById(`copyBtn-${index}`);
       const card = document.getElementById(`card-${index}`);
-      writeWordClipboard(htmlContent, btn, card);
+      writeWordClipboard(htmlContent, plainContent, btn, card);
     }
 
     function copyAllSections() {
@@ -690,8 +685,12 @@
         .map((sec) => (includeTitle ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}` : sec.wordHtml))
         .join('\n');
 
+      const combinedPlain = parsedSections
+        .map((sec) => (includeTitle ? `${sec.title}\n\n${sec.rawContent}` : sec.rawContent))
+        .join('\n\n');
+
       const btn = document.getElementById('copyAllBtn');
-      writeWordClipboard(combinedHtml, btn, null);
+      writeWordClipboard(combinedHtml, combinedPlain, btn, null);
     }
 
     function clearInput() {
