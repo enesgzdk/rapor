@@ -454,21 +454,21 @@
       return sections;
     }
 
-    // XML güvenli metin kaçışı
     function escapeXml(str) {
       return str
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
-    // Sıfır bağımlılıklı yerel MathML -> Word OMML (<m:oMath>) dönüştürücüsü
+    // Microsoft Word'ün şemasına %100 uyumlu OMML üreticisi (zorunlu *Pr etiketleri dahil)
     function mathmlNodeToOmml(node) {
       if (!node) return '';
       if (node.nodeType === Node.TEXT_NODE) {
         const txt = node.textContent;
         if (!txt || !txt.trim()) return '';
-        return `<m:r><m:t>${escapeXml(txt)}</m:t></m:r>`;
+        return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>${escapeXml(txt)}</m:t></m:r>`;
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
 
@@ -490,12 +490,17 @@
         case 'annotation-xml':
           return '';
 
-        case 'mi':
+        case 'mi': {
+          const text = node.textContent;
+          const styleAttr = text.length > 1 ? '<m:sty m:val="p"/>' : '';
+          return `<m:r><m:rPr>${styleAttr}</m:rPr><m:t>${escapeXml(text)}</m:t></m:r>`;
+        }
+
         case 'mn':
         case 'mo':
         case 'ms': {
           const text = node.textContent;
-          return `<m:r><m:t>${escapeXml(text)}</m:t></m:r>`;
+          return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>${escapeXml(text)}</m:t></m:r>`;
         }
 
         case 'mtext': {
@@ -504,68 +509,68 @@
         }
 
         case 'mspace':
-          return `<m:r><m:t xml:space="preserve"> </m:t></m:r>`;
+          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> </m:t></m:r>`;
 
         case 'msub': {
-          const base = mathmlNodeToOmml(children[0]);
-          const sub = mathmlNodeToOmml(children[1]);
-          return `<m:sSub><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:sSub><m:sSubPr><m:ctrlPr/></m:sSubPr><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
         }
 
         case 'msup': {
-          const base = mathmlNodeToOmml(children[0]);
-          const sup = mathmlNodeToOmml(children[1]);
-          return `<m:sSup><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const sup = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:sSup><m:sSupPr><m:ctrlPr/></m:sSupPr><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
         }
 
         case 'msubsup': {
-          const base = mathmlNodeToOmml(children[0]);
-          const sub = mathmlNodeToOmml(children[1]);
-          const sup = mathmlNodeToOmml(children[2]);
-          return `<m:sSubSup><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          const sup = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:sSubSup><m:sSubSupPr><m:ctrlPr/></m:sSubSupPr><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
         }
 
         case 'mfrac': {
-          const num = mathmlNodeToOmml(children[0]);
-          const den = mathmlNodeToOmml(children[1]);
-          return `<m:f><m:num>${num}</m:num><m:den>${den}</m:den></m:f>`;
+          const num = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const den = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:f><m:fPr><m:ctrlPr/></m:fPr><m:num>${num}</m:num><m:den>${den}</m:den></m:f>`;
         }
 
         case 'msqrt': {
-          const rad = children.map(mathmlNodeToOmml).join('');
-          return `<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${rad}</m:e></m:rad>`;
+          const rad = children.map(mathmlNodeToOmml).join('') || '<m:r><m:t></m:t></m:r>';
+          return `<m:rad><m:radPr><m:degHide m:val="1"/><m:ctrlPr/></m:radPr><m:deg/><m:e>${rad}</m:e></m:rad>`;
         }
 
         case 'mroot': {
-          const base = mathmlNodeToOmml(children[0]);
-          const deg = mathmlNodeToOmml(children[1]);
-          return `<m:rad><m:deg>${deg}</m:deg><m:e>${base}</m:e></m:rad>`;
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const deg = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:rad><m:radPr><m:ctrlPr/></m:radPr><m:deg>${deg}</m:deg><m:e>${base}</m:e></m:rad>`;
         }
 
         case 'mover': {
-          const base = mathmlNodeToOmml(children[0]);
-          const over = mathmlNodeToOmml(children[1]);
-          return `<m:limUpp><m:e>${base}</m:e><m:lim>${over}</m:lim></m:limUpp>`;
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const over = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e>${base}</m:e><m:lim>${over}</m:lim></m:limUpp>`;
         }
 
         case 'munder': {
-          const base = mathmlNodeToOmml(children[0]);
-          const under = mathmlNodeToOmml(children[1]);
-          return `<m:limLow><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow>`;
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow>`;
         }
 
         case 'munderover': {
-          const base = mathmlNodeToOmml(children[0]);
-          const under = mathmlNodeToOmml(children[1]);
-          const over = mathmlNodeToOmml(children[2]);
-          return `<m:limUpp><m:e><m:limLow><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow></m:e><m:lim>${over}</m:lim></m:limUpp>`;
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          const over = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e><m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow></m:e><m:lim>${over}</m:lim></m:limUpp>`;
         }
 
         case 'mfenced': {
           const open = node.getAttribute('open') || '(';
           const close = node.getAttribute('close') || ')';
           const inner = children.map(mathmlNodeToOmml).join('');
-          return `<m:d><m:dPr><m:begChr m:val="${escapeXml(open)}"/><m:endChr m:val="${escapeXml(close)}"/></m:dPr><m:e>${inner}</m:e></m:d>`;
+          return `<m:d><m:dPr><m:begChr m:val="${escapeXml(open)}"/><m:endChr m:val="${escapeXml(close)}"/><m:ctrlPr/></m:dPr><m:e>${inner}</m:e></m:d>`;
         }
 
         default:
@@ -573,7 +578,6 @@
       }
     }
 
-    // LaTeX -> KaTeX MathML -> Word Conditional OMML Bloğu (<!--[if gte msEquation 12]><m:oMath>...)
     function buildWordEquationHtml(tex, displayMode) {
       const rawMathML = katex.renderToString(tex, {
         displayMode: displayMode,
@@ -587,12 +591,14 @@
       if (!mathEl) return escapeXml(tex);
 
       const ommlInner = mathmlNodeToOmml(mathEl);
-      const oMathBlock = displayMode
-        ? `<m:oMathPara><m:oMath>${ommlInner}</m:oMath></m:oMathPara>`
-        : `<m:oMath>${ommlInner}</m:oMath>`;
 
-      // Word'ün HTML panosundan yerel denklem nesnesi olarak okuduğu resmi Office formatı
-      return `<!--[if gte msEquation 12]>${oMathBlock}<![endif]-->`;
+      // KRİTİK: Bağımsız XML parçası olarak parse edildiği için xmlns:m doğrudan <m:oMath> üzerinde olmalı
+      const oMathTag = `<m:oMath xmlns:m="http://schemas.microsoft.com/office/2004/12/omml">${ommlInner}</m:oMath>`;
+      const fullOmml = displayMode
+        ? `<m:oMathPara xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>${oMathTag}</m:oMathPara>`
+        : oMathTag;
+
+      return `<!--[if gte msEquation 12]>${fullOmml}<![endif]-->`;
     }
 
     function renderContent(markdownText) {
