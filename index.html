@@ -10,8 +10,9 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
 
-  <!-- Markdown Parser (Marked) -->
+  <!-- Markdown Parser (Marked) & JSZip (.docx üretimi için) -->
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
   <style>
     :root {
@@ -24,6 +25,7 @@
       --primary: #3b82f6;
       --primary-hover: #2563eb;
       --success: #10b981;
+      --success-hover: #059669;
       --radius: 12px;
     }
 
@@ -69,8 +71,8 @@
     }
 
     .badge {
-      background: rgba(59, 130, 246, 0.15);
-      color: #60a5fa;
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
       font-size: 0.72rem;
       padding: 3px 8px;
       border-radius: 6px;
@@ -124,6 +126,17 @@
       background-color: var(--primary-hover);
     }
 
+    .btn-docx {
+      background-color: var(--success);
+      color: #064e3b;
+      font-weight: 600;
+    }
+
+    .btn-docx:hover {
+      background-color: var(--success-hover);
+      color: #ffffff;
+    }
+
     .btn-secondary {
       background-color: var(--surface-hover);
       color: var(--text);
@@ -133,7 +146,7 @@
       background-color: #475569;
     }
 
-    .btn-success {
+    .btn-copied {
       background-color: var(--success) !important;
       color: #064e3b !important;
       font-weight: 600;
@@ -336,13 +349,13 @@
   <header>
     <div class="brand">
       <h1>Lab Raporu Word Dönüştürücü</h1>
-      <span class="badge">LaTeX → Inline MathML</span>
+      <span class="badge">LaTeX → Native .docx</span>
     </div>
 
     <div class="controls">
-      <label class="toggle-label" title="Kopyalarken bölüm başlığını da Word'e aktarır">
-        <input type="checkbox" id="includeTitleCheckbox" />
-        Başlığı da kopyala
+      <label class="toggle-label" title="Başlıkları da dahil eder">
+        <input type="checkbox" id="includeTitleCheckbox" checked />
+        Başlıkları dahil et
       </label>
 
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -351,8 +364,8 @@
           📄 .md Yükle
         </button>
 
-        <button class="btn" id="copyAllBtn" onclick="copyAllSections()">
-          📋 Tümünü Kopyala
+        <button class="btn btn-docx" id="downloadDocxBtn" onclick="downloadFullDocx()">
+          📥 Word (.docx) İndir
         </button>
       </div>
     </div>
@@ -374,8 +387,8 @@
     <!-- 2. Alt/Sağ Panel: Sonuç Kartları -->
     <section class="panel result-panel">
       <div class="panel-header">
-        <span id="sectionCount">2. Sonuç Bölümleri (0)</span>
-        <span style="font-weight: 400; font-size: 0.78rem;">Kopyalamak için karta dokun</span>
+        <span id="sectionCount">2. Önizleme & Bölümler (0)</span>
+        <span style="font-weight: 400; font-size: 0.78rem;">Tüm formüller için üstten .docx indirin</span>
       </div>
       <div class="cards-container" id="cardsContainer">
         <div class="empty-state">
@@ -454,41 +467,295 @@
       return sections;
     }
 
-    // Tam olarak <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow>...</mrow></math> stringi üretir
-    function latexToCleanMathML(tex, displayMode) {
-      const rawMathML = katex.renderToString(tex, {
-        displayMode: displayMode,
-        output: 'mathml',
-        throwOnError: false
-      });
-
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = rawMathML;
-      const mathEl = tempDiv.querySelector('math');
-      if (!mathEl) return tex;
-
-      // KaTeX <annotation> etiketini ve <semantics> sarmalayıcısını temizle
-      mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
-      const semantics = mathEl.querySelector('semantics');
-      if (semantics) {
-        while (semantics.firstChild) {
-          mathEl.insertBefore(semantics.firstChild, semantics);
-        }
-        semantics.remove();
-      }
-
-      // İçeriği tek bir <mrow> içinde topla (tam istediğin format)
-      const innerContent = mathEl.innerHTML.trim();
-      const wrappedContent = innerContent.startsWith('<mrow>') ? innerContent : `<mrow>${innerContent}</mrow>`;
-
-      return `<math xmlns="http://www.w3.org/1998/Math/MathML">${wrappedContent}</math>`;
+    function escapeXml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
-    function processSectionContent(markdownText) {
+    // MathML -> Word OpenXML (<m:oMath>) dönüştürücüsü
+    function mathmlNodeToOmml(node) {
+      if (!node) return '';
+      if (node.nodeType === Node.TEXT_NODE) {
+        const txt = node.textContent;
+        if (!txt || !txt.trim()) return '';
+        return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t xml:space="preserve">${escapeXml(txt)}</m:t></m:r>`;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+      const tag = node.localName;
+      const children = Array.from(node.childNodes).filter(
+        n => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== '')
+      );
+
+      switch (tag) {
+        case 'math':
+        case 'semantics':
+        case 'mrow':
+        case 'mstyle':
+        case 'mpadded':
+        case 'mphantom':
+          return children.map(mathmlNodeToOmml).join('');
+
+        case 'annotation':
+        case 'annotation-xml':
+          return '';
+
+        case 'mi': {
+          const text = node.textContent;
+          const styleAttr = text.length > 1 ? '<m:sty m:val="p"/>' : '';
+          return `<m:r><m:rPr>${styleAttr}</m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
+        }
+
+        case 'mn':
+        case 'mo':
+        case 'ms': {
+          const text = node.textContent;
+          return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
+        }
+
+        case 'mtext': {
+          const text = node.textContent;
+          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
+        }
+
+        case 'mspace':
+          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> </m:t></m:r>`;
+
+        case 'msub': {
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:sSub><m:sSubPr><m:ctrlPr/></m:sSubPr><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
+        }
+
+        case 'msup': {
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const sup = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:sSup><m:sSupPr><m:ctrlPr/></m:sSupPr><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
+        }
+
+        case 'msubsup': {
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          const sup = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:sSubSup><m:sSubSupPr><m:ctrlPr/></m:sSubSupPr><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
+        }
+
+        case 'mfrac': {
+          const num = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const den = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:f><m:fPr><m:ctrlPr/></m:fPr><m:num>${num}</m:num><m:den>${den}</m:den></m:f>`;
+        }
+
+        case 'msqrt': {
+          const rad = children.map(mathmlNodeToOmml).join('') || '<m:r><m:t></m:t></m:r>';
+          return `<m:rad><m:radPr><m:degHide m:val="1"/><m:ctrlPr/></m:radPr><m:deg/><m:e>${rad}</m:e></m:rad>`;
+        }
+
+        case 'mroot': {
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const deg = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:rad><m:radPr><m:ctrlPr/></m:radPr><m:deg>${deg}</m:deg><m:e>${base}</m:e></m:rad>`;
+        }
+
+        case 'mover': {
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const over = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e>${base}</m:e><m:lim>${over}</m:lim></m:limUpp>`;
+        }
+
+        case 'munder': {
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow>`;
+        }
+
+        case 'munderover': {
+          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
+          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
+          const over = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
+          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e><m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow></m:e><m:lim>${over}</m:lim></m:limUpp>`;
+        }
+
+        case 'mfenced': {
+          const open = node.getAttribute('open') || '(';
+          const close = node.getAttribute('close') || ')';
+          const inner = children.map(mathmlNodeToOmml).join('');
+          return `<m:d><m:dPr><m:begChr m:val="${escapeXml(open)}"/><m:endChr m:val="${escapeXml(close)}"/><m:ctrlPr/></m:dPr><m:e>${inner}</m:e></m:d>`;
+        }
+
+        default:
+          return children.map(mathmlNodeToOmml).join('');
+      }
+    }
+
+    function latexToDocxOmml(tex, displayMode) {
+      try {
+        const rawMathML = katex.renderToString(tex, {
+          displayMode: displayMode,
+          output: 'mathml',
+          throwOnError: false
+        });
+
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(rawMathML, 'text/html');
+        const mathEl = doc.querySelector('math');
+        if (!mathEl) {
+          return `<w:r><w:t xml:space="preserve">${escapeXml(tex)}</w:t></w:r>`;
+        }
+
+        const ommlInner = mathmlNodeToOmml(mathEl);
+        if (displayMode) {
+          return `<m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr><m:oMath>${ommlInner}</m:oMath></m:oMathPara>`;
+        }
+        return `<m:oMath>${ommlInner}</m:oMath>`;
+      } catch (e) {
+        return `<w:r><w:t xml:space="preserve">${escapeXml(tex)}</w:t></w:r>`;
+      }
+    }
+
+    // HTML düğümlerini doğrudan Word OpenXML (<w:p>, <w:r>, <w:tbl>, <m:oMath>) yapısına dönüştürür
+    function htmlToDocxXml(htmlString) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(htmlString, 'text/html');
+      let xmlOut = '';
+
+      function processInlineNodes(node, formatting = {}) {
+        let runsXml = '';
+        node.childNodes.forEach((child) => {
+          if (child.nodeType === Node.TEXT_NODE) {
+            const text = child.textContent;
+            if (!text) return;
+
+            // Metin içindeki @@OMML_INLINE_X@@ yer tutucularını ayır
+            const parts = text.split(/(@@OMML_INLINE_\d+@@)/g);
+            parts.forEach((part) => {
+              if (!part) return;
+              const match = part.match(/^@@OMML_INLINE_(\d+)@@$/);
+              if (match) {
+                const idx = parseInt(match[1], 10);
+                runsXml += currentMathMap[idx] || '';
+              } else {
+                let rPr = '';
+                if (formatting.bold) rPr += '<w:b/>';
+                if (formatting.italic) rPr += '<w:i/>';
+                const rPrTag = rPr ? `<w:rPr>${rPr}</w:rPr>` : '';
+                runsXml += `<w:r>${rPrTag}<w:t xml:space="preserve">${escapeXml(part)}</w:t></w:r>`;
+              }
+            });
+          } else if (child.nodeType === Node.ELEMENT_NODE) {
+            const tag = child.tagName.toLowerCase();
+            if (tag === 'strong' || tag === 'b') {
+              runsXml += processInlineNodes(child, { ...formatting, bold: true });
+            } else if (tag === 'em' || tag === 'i') {
+              runsXml += processInlineNodes(child, { ...formatting, italic: true });
+            } else if (tag === 'br') {
+              runsXml += '<w:r><w:br/></w:r>';
+            } else {
+              runsXml += processInlineNodes(child, formatting);
+            }
+          }
+        });
+        return runsXml;
+      }
+
+      doc.body.childNodes.forEach((el) => {
+        if (el.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = el.tagName.toLowerCase();
+
+        if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+          const inner = processInlineNodes(el, { bold: true });
+          xmlOut += `
+            <w:p>
+              <w:pPr>
+                <w:spacing w:before="240" w:after="100"/>
+              </w:pPr>
+              ${inner}
+            </w:p>`;
+        } else if (tag === 'p') {
+          const trimmedText = el.textContent.trim();
+          const blockMatch = trimmedText.match(/^@@OMML_BLOCK_(\d+)@@$/);
+          if (blockMatch) {
+            const idx = parseInt(blockMatch[1], 10);
+            xmlOut += `<w:p><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr>${currentMathMap[idx] || ''}</w:p>`;
+          } else {
+            const inner = processInlineNodes(el);
+            if (inner.trim()) {
+              xmlOut += `<w:p><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr>${inner}</w:p>`;
+            }
+          }
+        } else if (tag === 'ul' || tag === 'ol') {
+          const isOrdered = tag === 'ol';
+          let itemIndex = 1;
+          el.querySelectorAll(':scope > li').forEach((li) => {
+            const bulletPrefix = isOrdered ? `${itemIndex++}. ` : '•  ';
+            const inner = processInlineNodes(li);
+            xmlOut += `
+              <w:p>
+                <w:pPr>
+                  <w:ind w:left="480" w:hanging="240"/>
+                  <w:spacing w:after="60" w:line="276" w:lineRule="auto"/>
+                </w:pPr>
+                <w:r><w:t xml:space="preserve">${escapeXml(bulletPrefix)}</w:t></w:r>
+                ${inner}
+              </w:p>`;
+          });
+        } else if (tag === 'table') {
+          let rowsXml = '';
+          el.querySelectorAll('tr').forEach((tr, rIdx) => {
+            let cellsXml = '';
+            const isHeader = rIdx === 0 && tr.querySelector('th');
+            tr.querySelectorAll('th, td').forEach((cell) => {
+              const cellContent = processInlineNodes(cell, { bold: !!isHeader });
+              const shading = isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="E2E8F0"/>' : '';
+              cellsXml += `
+                <w:tc>
+                  <w:tcPr>
+                    <w:tcW w:w="3000" w:type="dxa"/>
+                    ${shading}
+                    <w:tcMar>
+                      <w:top w:w="100" w:type="dxa"/>
+                      <w:bottom w:w="100" w:type="dxa"/>
+                      <w:left w:w="140" w:type="dxa"/>
+                      <w:right w:w="140" w:type="dxa"/>
+                    </w:tcMar>
+                  </w:tcPr>
+                  <w:p><w:pPr><w:spacing w:after="0"/></w:pPr>${cellContent}</w:p>
+                </w:tc>`;
+            });
+            rowsXml += `<w:tr>${cellsXml}</w:tr>`;
+          });
+
+          xmlOut += `
+            <w:tbl>
+              <w:tblPr>
+                <w:tblW w:w="9000" w:type="dxa"/>
+                <w:tblBorders>
+                  <w:top w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+                  <w:bottom w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+                  <w:left w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+                  <w:right w:val="single" w:sz="6" w:space="0" w:color="475569"/>
+                  <w:insideH w:val="single" w:sz="4" w:space="0" w:color="94A3B8"/>
+                  <w:insideV w:val="single" w:sz="4" w:space="0" w:color="94A3B8"/>
+                </w:tblBorders>
+              </w:tblPr>
+              ${rowsXml}
+            </w:tbl>
+            <w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>`;
+        }
+      });
+
+      return xmlOut;
+    }
+
+    let currentMathMap = [];
+
+    function renderSectionPreview(markdownText) {
       const mathBlocks = [];
 
-      // 1. Önizleme HTML'i için (sağdaki kartlarda şık görünüm)
-      let previewProtected = markdownText
+      let protectedText = markdownText
         .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
           const id = `@@MATH_BLOCK_${mathBlocks.length}@@`;
           mathBlocks.push({ tex: tex.trim(), display: true });
@@ -510,7 +777,7 @@
           return id;
         });
 
-      let previewHtml = marked.parse(previewProtected, { breaks: true })
+      let previewHtml = marked.parse(protectedText, { breaks: true })
         .replace(/<hr\s*\/?>/gi, '');
 
       mathBlocks.forEach((item, index) => {
@@ -526,26 +793,50 @@
         }
       });
 
-      // 2. Kopyalanacak Düz Metin + Gömülü <math> XML Stringi (Senin istediğin birebir format!)
-      let copyText = markdownText
-        .replace(/^(\s*[-*_]{3,}\s*)$/gm, '') // Yatay çizgileri sil
-        .replace(/\*\*(.+?)\*\*/g, '$1')      // **kalın** işaretlerini temizle
-        .replace(/\*(.+?)\*/g, '$1')          // *italik* işaretlerini temizle
-        .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => latexToCleanMathML(tex.trim(), true))
-        .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => latexToCleanMathML(tex.trim(), true))
-        .replace(/\\\((.+?)\\\)/g, (_, tex) => latexToCleanMathML(tex.trim(), false))
-        .replace(/\$([^\$\n]+?)\$/g, (_, tex) => latexToCleanMathML(tex.trim(), false))
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+      return previewHtml;
+    }
 
-      return { previewHtml, copyText };
+    function buildSectionDocxBodyXml(section, includeTitle) {
+      currentMathMap = [];
+      let md = section.content;
+
+      let protectedText = md
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+          const idx = currentMathMap.length;
+          currentMathMap.push(latexToDocxOmml(tex.trim(), true));
+          return `\n\n@@OMML_BLOCK_${idx}@@\n\n`;
+        })
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => {
+          const idx = currentMathMap.length;
+          currentMathMap.push(latexToDocxOmml(tex.trim(), true));
+          return `\n\n@@OMML_BLOCK_${idx}@@\n\n`;
+        })
+        .replace(/\\\((.+?)\\\)/g, (_, tex) => {
+          const idx = currentMathMap.length;
+          currentMathMap.push(latexToDocxOmml(tex.trim(), false));
+          return `@@OMML_INLINE_${idx}@@`;
+        })
+        .replace(/\$([^\$\n]+?)\$/g, (_, tex) => {
+          const idx = currentMathMap.length;
+          currentMathMap.push(latexToDocxOmml(tex.trim(), false));
+          return `@@OMML_INLINE_${idx}@@`;
+        });
+
+      let html = marked.parse(protectedText, { breaks: true })
+        .replace(/<hr\s*\/?>/gi, '');
+
+      if (includeTitle) {
+        html = `<h2>${escapeXml(section.title)}</h2>\n` + html;
+      }
+
+      return htmlToDocxXml(html);
     }
 
     function processMarkdown() {
       const text = rawInput.value;
       if (!text.trim()) {
         parsedSections = [];
-        sectionCount.textContent = '2. Sonuç Bölümleri (0)';
+        sectionCount.textContent = '2. Önizleme & Bölümler (0)';
         cardsContainer.innerHTML = `
           <div class="empty-state">
             Kaynak alanına LLM çıktısını yapıştırdığında rapor otomatik olarak bölümlere ayrılacaktır.
@@ -554,16 +845,13 @@
       }
 
       const rawSections = splitIntoSections(text);
-      parsedSections = rawSections.map((sec) => {
-        const { previewHtml, copyText } = processSectionContent(sec.content);
-        return {
-          title: sec.title,
-          previewHtml,
-          copyText
-        };
-      });
+      parsedSections = rawSections.map((sec) => ({
+        title: sec.title,
+        content: sec.content,
+        previewHtml: renderSectionPreview(sec.content)
+      }));
 
-      sectionCount.textContent = `2. Sonuç Bölümleri (${parsedSections.length})`;
+      sectionCount.textContent = `2. Önizleme & Bölümler (${parsedSections.length})`;
       renderCards();
     }
 
@@ -574,19 +862,19 @@
         const card = document.createElement('div');
         card.className = 'section-card';
         card.id = `card-${idx}`;
-        card.title = 'Kopyalamak için tıklayın';
+        card.title = 'Düz metin olarak kopyalamak için tıklayın';
 
-        card.addEventListener('click', (e) => {
+        card.addEventListener('click', () => {
           const selection = window.getSelection();
           if (selection && selection.toString().length > 0) return;
-          copySection(idx);
+          copyPlainFallback(idx);
         });
 
         card.innerHTML = `
           <div class="card-header">
             <span class="card-title">${escapeHtml(sec.title)}</span>
-            <button class="btn" id="copyBtn-${idx}" onclick="event.stopPropagation(); copySection(${idx});">
-              Word İçin Kopyala
+            <button class="btn btn-secondary" style="padding: 5px 10px; font-size: 0.78rem;" id="copyBtn-${idx}" onclick="event.stopPropagation(); copyPlainFallback(${idx});">
+              Metni Kopyala
             </button>
           </div>
           <div class="card-body">
@@ -598,52 +886,118 @@
       });
     }
 
-    // Doğrudan writeText ile düz metin + <math> XML kopyalar
-    async function writePlainMathClipboard(finalText, buttonEl, cardEl) {
-      try {
-        await navigator.clipboard.writeText(finalText);
+    async function copyPlainFallback(index) {
+      const sec = parsedSections[index];
+      if (!sec) return;
+      const includeTitle = includeTitleCheckbox.checked;
+      const text = includeTitle ? `${sec.title}\n\n${sec.content}` : sec.content;
 
-        if (buttonEl) {
-          const originalText = 'Word İçin Kopyala';
-          buttonEl.classList.add('btn-success');
-          buttonEl.innerHTML = '✓ Kopyalandı!';
-          if (cardEl) cardEl.classList.add('copied-flash');
-
-          setTimeout(() => {
-            buttonEl.classList.remove('btn-success');
-            buttonEl.innerHTML = buttonEl.id === 'copyAllBtn' ? '📋 Tümünü Kopyala' : originalText;
-            if (cardEl) cardEl.classList.remove('copied-flash');
-          }, 1600);
-        }
-      } catch (err) {
-        alert('Panoya kopyalama sırasında bir hata oluştu: ' + err.message);
+      await navigator.clipboard.writeText(text);
+      const btn = document.getElementById(`copyBtn-${index}`);
+      const card = document.getElementById(`card-${index}`);
+      if (btn) {
+        btn.classList.add('btn-copied');
+        btn.innerHTML = '✓ Kopyalandı';
+        if (card) card.classList.add('copied-flash');
+        setTimeout(() => {
+          btn.classList.remove('btn-copied');
+          btn.innerHTML = 'Metni Kopyala';
+          if (card) card.classList.remove('copied-flash');
+        }, 1400);
       }
     }
 
-    function copySection(index) {
-      const sec = parsedSections[index];
-      if (!sec) return;
+    // Tüm raporu gerçek .docx (OpenXML + Native OMML Equations) dosyası olarak paketleyip indirir
+    async function downloadFullDocx() {
+      if (parsedSections.length === 0) {
+        alert('Önce kaynak alanına rapor metnini yapıştırın.');
+        return;
+      }
 
-      const includeTitle = includeTitleCheckbox.checked;
-      const finalText = includeTitle
-        ? `${sec.title}\n\n${sec.copyText}`
-        : sec.copyText;
+      const btn = document.getElementById('downloadDocxBtn');
+      const origText = btn.innerHTML;
+      btn.innerHTML = '⏳ Hazırlanıyor...';
 
-      const btn = document.getElementById(`copyBtn-${index}`);
-      const card = document.getElementById(`card-${index}`);
-      writePlainMathClipboard(finalText, btn, card);
-    }
+      try {
+        const includeTitle = includeTitleCheckbox.checked;
+        const bodyXml = parsedSections
+          .map((sec) => buildSectionDocxBodyXml(sec, includeTitle))
+          .join('\n');
 
-    function copyAllSections() {
-      if (parsedSections.length === 0) return;
+        const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`;
 
-      const includeTitle = includeTitleCheckbox.checked;
-      const combinedText = parsedSections
-        .map((sec) => (includeTitle ? `${sec.title}\n\n${sec.copyText}` : sec.copyText))
-        .join('\n\n');
+        const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
 
-      const btn = document.getElementById('copyAllBtn');
-      writePlainMathClipboard(combinedText, btn, null);
+        const documentRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+        const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+      </w:rPr>
+    </w:rPrDefault>
+  </w:docDefaults>
+</w:styles>`;
+
+        const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    ${bodyXml}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+        const zip = new JSZip();
+        zip.file('[Content_Types].xml', contentTypesXml);
+        zip.folder('_rels').file('.rels', relsXml);
+        const wordFolder = zip.folder('word');
+        wordFolder.file('document.xml', documentXml);
+        wordFolder.file('styles.xml', stylesXml);
+        wordFolder.folder('_rels').file('document.xml.rels', documentRelsXml);
+
+        const blob = await zip.generateAsync({
+          type: 'blob',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        });
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Lab_Raporu_Formullu.docx';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        btn.innerHTML = '✓ İndirildi!';
+        setTimeout(() => {
+          btn.innerHTML = origText;
+        }, 1800);
+      } catch (err) {
+        alert('.docx oluşturulurken hata oluştu: ' + err.message);
+        btn.innerHTML = origText;
+      }
     }
 
     function clearInput() {
@@ -660,7 +1014,16 @@
     }
 
     function loadSample() {
-      rawInput.value = `# 3. Objective
+      rawInput.value = `# 2. Results
+
+| Reported result | Value | Unit |
+| :--- | :--- | :--- |
+| **Molarity of $\\text{KMnO}_4$** | $0.02392 \\pm 0.00005$ | $\\text{mol L}^{-1}$ |
+| **Molarity of $\\text{Fe}$** | $0.08157 \\pm 0.00031$ | $\\text{mol L}^{-1}$ |
+
+---
+
+# 3. Objective
 The first part of this experiment aims to find the exact molarity of a $\\text{KMnO}_4$ solution by titrating it with primary standard $\\text{Na}_2\\text{C}_2\\text{O}_4$. The second part aims to find the molarity of $\\text{Fe}^{2+}$ in unknown sample 24 by titrating it with the standardized $\\text{KMnO}_4$ solution.`;
       processMarkdown();
     }
