@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <h1>Lab Raporu Word Dönüştürücü</h1>
-      <span class="badge">LaTeX → Word OMML</span>
+      <span class="badge">LaTeX → Inline MathML</span>
     </div>
 
     <div class="controls">
@@ -454,157 +454,41 @@
       return sections;
     }
 
-    function escapeXml(str) {
-      return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    // Microsoft Word'ün şemasına %100 uyumlu OMML üreticisi (zorunlu *Pr etiketleri dahil)
-    function mathmlNodeToOmml(node) {
-      if (!node) return '';
-      if (node.nodeType === Node.TEXT_NODE) {
-        const txt = node.textContent;
-        if (!txt || !txt.trim()) return '';
-        return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>${escapeXml(txt)}</m:t></m:r>`;
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE) return '';
-
-      const tag = node.localName;
-      const children = Array.from(node.childNodes).filter(
-        n => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== '')
-      );
-
-      switch (tag) {
-        case 'math':
-        case 'semantics':
-        case 'mrow':
-        case 'mstyle':
-        case 'mpadded':
-        case 'mphantom':
-          return children.map(mathmlNodeToOmml).join('');
-
-        case 'annotation':
-        case 'annotation-xml':
-          return '';
-
-        case 'mi': {
-          const text = node.textContent;
-          const styleAttr = text.length > 1 ? '<m:sty m:val="p"/>' : '';
-          return `<m:r><m:rPr>${styleAttr}</m:rPr><m:t>${escapeXml(text)}</m:t></m:r>`;
-        }
-
-        case 'mn':
-        case 'mo':
-        case 'ms': {
-          const text = node.textContent;
-          return `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>${escapeXml(text)}</m:t></m:r>`;
-        }
-
-        case 'mtext': {
-          const text = node.textContent;
-          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">${escapeXml(text)}</m:t></m:r>`;
-        }
-
-        case 'mspace':
-          return `<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> </m:t></m:r>`;
-
-        case 'msub': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:sSub><m:sSubPr><m:ctrlPr/></m:sSubPr><m:e>${base}</m:e><m:sub>${sub}</m:sub></m:sSub>`;
-        }
-
-        case 'msup': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const sup = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:sSup><m:sSupPr><m:ctrlPr/></m:sSupPr><m:e>${base}</m:e><m:sup>${sup}</m:sup></m:sSup>`;
-        }
-
-        case 'msubsup': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const sub = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          const sup = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:sSubSup><m:sSubSupPr><m:ctrlPr/></m:sSubSupPr><m:e>${base}</m:e><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup></m:sSubSup>`;
-        }
-
-        case 'mfrac': {
-          const num = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const den = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:f><m:fPr><m:ctrlPr/></m:fPr><m:num>${num}</m:num><m:den>${den}</m:den></m:f>`;
-        }
-
-        case 'msqrt': {
-          const rad = children.map(mathmlNodeToOmml).join('') || '<m:r><m:t></m:t></m:r>';
-          return `<m:rad><m:radPr><m:degHide m:val="1"/><m:ctrlPr/></m:radPr><m:deg/><m:e>${rad}</m:e></m:rad>`;
-        }
-
-        case 'mroot': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const deg = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:rad><m:radPr><m:ctrlPr/></m:radPr><m:deg>${deg}</m:deg><m:e>${base}</m:e></m:rad>`;
-        }
-
-        case 'mover': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const over = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e>${base}</m:e><m:lim>${over}</m:lim></m:limUpp>`;
-        }
-
-        case 'munder': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow>`;
-        }
-
-        case 'munderover': {
-          const base = mathmlNodeToOmml(children[0]) || '<m:r><m:t></m:t></m:r>';
-          const under = mathmlNodeToOmml(children[1]) || '<m:r><m:t></m:t></m:r>';
-          const over = mathmlNodeToOmml(children[2]) || '<m:r><m:t></m:t></m:r>';
-          return `<m:limUpp><m:limUppPr><m:ctrlPr/></m:limUppPr><m:e><m:limLow><m:limLowPr><m:ctrlPr/></m:limLowPr><m:e>${base}</m:e><m:lim>${under}</m:lim></m:limLow></m:e><m:lim>${over}</m:lim></m:limUpp>`;
-        }
-
-        case 'mfenced': {
-          const open = node.getAttribute('open') || '(';
-          const close = node.getAttribute('close') || ')';
-          const inner = children.map(mathmlNodeToOmml).join('');
-          return `<m:d><m:dPr><m:begChr m:val="${escapeXml(open)}"/><m:endChr m:val="${escapeXml(close)}"/><m:ctrlPr/></m:dPr><m:e>${inner}</m:e></m:d>`;
-        }
-
-        default:
-          return children.map(mathmlNodeToOmml).join('');
-      }
-    }
-
-    function buildWordEquationHtml(tex, displayMode) {
+    // Tam olarak <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow>...</mrow></math> stringi üretir
+    function latexToCleanMathML(tex, displayMode) {
       const rawMathML = katex.renderToString(tex, {
         displayMode: displayMode,
         output: 'mathml',
         throwOnError: false
       });
 
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(rawMathML, 'text/html');
-      const mathEl = doc.querySelector('math');
-      if (!mathEl) return escapeXml(tex);
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = rawMathML;
+      const mathEl = tempDiv.querySelector('math');
+      if (!mathEl) return tex;
 
-      const ommlInner = mathmlNodeToOmml(mathEl);
+      // KaTeX <annotation> etiketini ve <semantics> sarmalayıcısını temizle
+      mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
+      const semantics = mathEl.querySelector('semantics');
+      if (semantics) {
+        while (semantics.firstChild) {
+          mathEl.insertBefore(semantics.firstChild, semantics);
+        }
+        semantics.remove();
+      }
 
-      // KRİTİK: Bağımsız XML parçası olarak parse edildiği için xmlns:m doğrudan <m:oMath> üzerinde olmalı
-      const oMathTag = `<m:oMath xmlns:m="http://schemas.microsoft.com/office/2004/12/omml">${ommlInner}</m:oMath>`;
-      const fullOmml = displayMode
-        ? `<m:oMathPara xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>${oMathTag}</m:oMathPara>`
-        : oMathTag;
+      // İçeriği tek bir <mrow> içinde topla (tam istediğin format)
+      const innerContent = mathEl.innerHTML.trim();
+      const wrappedContent = innerContent.startsWith('<mrow>') ? innerContent : `<mrow>${innerContent}</mrow>`;
 
-      return `<!--[if gte msEquation 12]>${fullOmml}<![endif]-->`;
+      return `<math xmlns="http://www.w3.org/1998/Math/MathML">${wrappedContent}</math>`;
     }
 
-    function renderContent(markdownText) {
+    function processSectionContent(markdownText) {
       const mathBlocks = [];
 
-      let protectedText = markdownText
+      // 1. Önizleme HTML'i için (sağdaki kartlarda şık görünüm)
+      let previewProtected = markdownText
         .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
           const id = `@@MATH_BLOCK_${mathBlocks.length}@@`;
           mathBlocks.push({ tex: tex.trim(), display: true });
@@ -626,35 +510,35 @@
           return id;
         });
 
-      let baseHtml = marked.parse(protectedText, { breaks: true })
+      let previewHtml = marked.parse(previewProtected, { breaks: true })
         .replace(/<hr\s*\/?>/gi, '');
-
-      let previewHtml = baseHtml;
-      let wordHtml = baseHtml;
 
       mathBlocks.forEach((item, index) => {
         const placeholder = item.display ? `@@MATH_BLOCK_${index}@@` : `@@MATH_INLINE_${index}@@`;
-
-        let renderedPreview = '';
-        let renderedWordEq = '';
-
         try {
-          renderedPreview = katex.renderToString(item.tex, {
+          const rendered = katex.renderToString(item.tex, {
             displayMode: item.display,
             throwOnError: false
           });
-
-          renderedWordEq = buildWordEquationHtml(item.tex, item.display);
+          previewHtml = previewHtml.replace(placeholder, rendered);
         } catch (err) {
-          renderedPreview = `<code>${item.tex}</code>`;
-          renderedWordEq = escapeXml(item.tex);
+          previewHtml = previewHtml.replace(placeholder, `<code>${item.tex}</code>`);
         }
-
-        previewHtml = previewHtml.replace(placeholder, renderedPreview);
-        wordHtml = wordHtml.replace(placeholder, renderedWordEq);
       });
 
-      return { previewHtml, wordHtml };
+      // 2. Kopyalanacak Düz Metin + Gömülü <math> XML Stringi (Senin istediğin birebir format!)
+      let copyText = markdownText
+        .replace(/^(\s*[-*_]{3,}\s*)$/gm, '') // Yatay çizgileri sil
+        .replace(/\*\*(.+?)\*\*/g, '$1')      // **kalın** işaretlerini temizle
+        .replace(/\*(.+?)\*/g, '$1')          // *italik* işaretlerini temizle
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => latexToCleanMathML(tex.trim(), true))
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => latexToCleanMathML(tex.trim(), true))
+        .replace(/\\\((.+?)\\\)/g, (_, tex) => latexToCleanMathML(tex.trim(), false))
+        .replace(/\$([^\$\n]+?)\$/g, (_, tex) => latexToCleanMathML(tex.trim(), false))
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+      return { previewHtml, copyText };
     }
 
     function processMarkdown() {
@@ -671,12 +555,11 @@
 
       const rawSections = splitIntoSections(text);
       parsedSections = rawSections.map((sec) => {
-        const { previewHtml, wordHtml } = renderContent(sec.content);
+        const { previewHtml, copyText } = processSectionContent(sec.content);
         return {
           title: sec.title,
-          rawContent: sec.content,
           previewHtml,
-          wordHtml
+          copyText
         };
       });
 
@@ -715,37 +598,10 @@
       });
     }
 
-    async function writeWordClipboard(htmlBody, plainText, buttonEl, cardEl) {
-      const fullWordDocument = `<html xmlns:o="urn:schemas-microsoft-com:office:office"
-xmlns:w="urn:schemas-microsoft-com:office:word"
-xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
-xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-<meta charset="utf-8">
-<style>
-  body { font-family: 'Calibri', 'Times New Roman', sans-serif; font-size: 11pt; }
-  table { border-collapse: collapse; width: 100%; margin: 8pt 0; }
-  th, td { border: 1px solid #000000; padding: 4pt 6pt; }
-  th { background-color: #f2f2f2; font-weight: bold; }
-</style>
-</head>
-<body>
-<!--StartFragment-->
-${htmlBody}
-<!--EndFragment-->
-</body>
-</html>`;
-
+    // Doğrudan writeText ile düz metin + <math> XML kopyalar
+    async function writePlainMathClipboard(finalText, buttonEl, cardEl) {
       try {
-        const htmlBlob = new Blob([fullWordDocument], { type: 'text/html' });
-        const textBlob = new Blob([plainText], { type: 'text/plain' });
-
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'text/html': htmlBlob,
-            'text/plain': textBlob
-          })
-        ]);
+        await navigator.clipboard.writeText(finalText);
 
         if (buttonEl) {
           const originalText = 'Word İçin Kopyala';
@@ -769,33 +625,25 @@ ${htmlBody}
       if (!sec) return;
 
       const includeTitle = includeTitleCheckbox.checked;
-      const htmlContent = includeTitle
-        ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}`
-        : sec.wordHtml;
-
-      const plainContent = includeTitle
-        ? `${sec.title}\n\n${sec.rawContent}`
-        : sec.rawContent;
+      const finalText = includeTitle
+        ? `${sec.title}\n\n${sec.copyText}`
+        : sec.copyText;
 
       const btn = document.getElementById(`copyBtn-${index}`);
       const card = document.getElementById(`card-${index}`);
-      writeWordClipboard(htmlContent, plainContent, btn, card);
+      writePlainMathClipboard(finalText, btn, card);
     }
 
     function copyAllSections() {
       if (parsedSections.length === 0) return;
 
       const includeTitle = includeTitleCheckbox.checked;
-      const combinedHtml = parsedSections
-        .map((sec) => (includeTitle ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}` : sec.wordHtml))
-        .join('\n');
-
-      const combinedPlain = parsedSections
-        .map((sec) => (includeTitle ? `${sec.title}\n\n${sec.rawContent}` : sec.rawContent))
+      const combinedText = parsedSections
+        .map((sec) => (includeTitle ? `${sec.title}\n\n${sec.copyText}` : sec.copyText))
         .join('\n\n');
 
       const btn = document.getElementById('copyAllBtn');
-      writeWordClipboard(combinedHtml, combinedPlain, btn, null);
+      writePlainMathClipboard(combinedText, btn, null);
     }
 
     function clearInput() {
@@ -812,16 +660,7 @@ ${htmlBody}
     }
 
     function loadSample() {
-      rawInput.value = `# 2. Results
-
-| Reported result | Value | Unit |
-| :--- | :--- | :--- |
-| **Molarity of $\\text{KMnO}_4$** | $0.02392 \\pm 0.00005$ | $\\text{mol L}^{-1}$ |
-| **Molarity of $\\text{Fe}$** | $0.08157 \\pm 0.00031$ | $\\text{mol L}^{-1}$ |
-
----
-
-# 3. Objective
+      rawInput.value = `# 3. Objective
 The first part of this experiment aims to find the exact molarity of a $\\text{KMnO}_4$ solution by titrating it with primary standard $\\text{Na}_2\\text{C}_2\\text{O}_4$. The second part aims to find the molarity of $\\text{Fe}^{2+}$ in unknown sample 24 by titrating it with the standardized $\\text{KMnO}_4$ solution.`;
       processMarkdown();
     }
