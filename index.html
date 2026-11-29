@@ -199,7 +199,6 @@
       gap: 16px;
     }
 
-    /* Kartların sıkışmasını önleyen kritik düzeltme + tıklanabilirlik */
     .section-card {
       background-color: var(--bg);
       border: 1px solid var(--border);
@@ -254,7 +253,7 @@
     .card-body ul, .card-body ol { margin-left: 20px; margin-bottom: 10px; }
     .card-body li { margin-bottom: 4px; }
     .card-body strong { color: #f8fafc; }
-    .card-body hr { border: none; border-top: 1px solid #334155; margin: 12px 0; }
+    .card-body hr { display: none; }
     .card-body table {
       width: 100%;
       border-collapse: collapse;
@@ -283,7 +282,6 @@
       display: none;
     }
 
-    /* MOBİL UYUMLULUK: Önce kaynak (üstte), sonra sonuç kartları (altta) */
     @media (max-width: 900px) {
       body {
         height: auto;
@@ -410,6 +408,14 @@
 
     rawInput.addEventListener('input', processMarkdown);
 
+    // Bölüm başı ve sonundaki gereksiz yatay çizgileri (---, ***, ___) temizler
+    function cleanSectionContent(text) {
+      return text
+        .replace(/^(\s*[-*_]{3,}\s*\n)+/g, '')
+        .replace(/(\n\s*[-*_]{3,}\s*)+$/g, '')
+        .trim();
+    }
+
     function splitIntoSections(text) {
       const lines = text.split('\n');
       const sections = [];
@@ -425,10 +431,11 @@
         const numMatch = !mdMatch && trimmed.length < 70 && !trimmed.includes('$') ? trimmed.match(numberedHeadingRegex) : null;
 
         if (mdMatch || numMatch) {
-          if (currentLines.join('\n').trim().length > 0) {
+          const cleaned = cleanSectionContent(currentLines.join('\n'));
+          if (cleaned.length > 0) {
             sections.push({
               title: currentTitle,
-              content: currentLines.join('\n').trim()
+              content: cleaned
             });
           }
           currentTitle = (mdMatch ? mdMatch[1] : numMatch[1]).replace(/\*\*/g, '').trim();
@@ -438,14 +445,44 @@
         }
       });
 
-      if (currentLines.join('\n').trim().length > 0) {
+      const cleanedLast = cleanSectionContent(currentLines.join('\n'));
+      if (cleanedLast.length > 0) {
         sections.push({
           title: currentTitle,
-          content: currentLines.join('\n').trim()
+          content: cleanedLast
         });
       }
 
       return sections;
+    }
+
+    // KaTeX MathML çıktısından Word'ün çift yazdırdığı <annotation> etiketini temizler
+    function buildCleanWordMathML(tex, displayMode) {
+      const rawMathML = katex.renderToString(tex, {
+        displayMode: displayMode,
+        output: 'mathml',
+        throwOnError: false
+      });
+
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = rawMathML;
+      const mathEl = tempDiv.querySelector('math');
+      if (!mathEl) return tex;
+
+      // Word'ün ham LaTeX metnini yanına basmasına neden olan <annotation> etiketlerini sil
+      mathEl.querySelectorAll('annotation, annotation-xml').forEach(el => el.remove());
+
+      // <semantics> sarmalayıcısını çözüp doğrudan içindeki MathML ağacını <math> altına al
+      const semantics = mathEl.querySelector('semantics');
+      if (semantics) {
+        while (semantics.firstChild) {
+          mathEl.insertBefore(semantics.firstChild, semantics);
+        }
+        semantics.remove();
+      }
+
+      mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
+      return mathEl.outerHTML;
     }
 
     function renderContent(markdownText) {
@@ -473,7 +510,9 @@
           return id;
         });
 
-      let baseHtml = marked.parse(protectedText, { breaks: true });
+      // Markdown'ı HTML'e çevir ve içindeki olası <hr> çizgilerini tamamen kaldır
+      let baseHtml = marked.parse(protectedText, { breaks: true })
+        .replace(/<hr\s*\/?>/gi, '');
 
       let previewHtml = baseHtml;
       let wordHtml = baseHtml;
@@ -490,19 +529,7 @@
             throwOnError: false
           });
 
-          renderedWordMathML = katex.renderToString(item.tex, {
-            displayMode: item.display,
-            output: 'mathml',
-            throwOnError: false
-          });
-
-          const tempDiv = document.createElement('div');
-          tempDiv.innerHTML = renderedWordMathML;
-          const mathEl = tempDiv.querySelector('math');
-          if (mathEl) {
-            mathEl.setAttribute('xmlns', 'http://www.w3.org/1998/Math/MathML');
-            renderedWordMathML = mathEl.outerHTML;
-          }
+          renderedWordMathML = buildCleanWordMathML(item.tex, item.display);
         } catch (err) {
           renderedPreview = `<code>${item.tex}</code>`;
           renderedWordMathML = item.tex;
@@ -551,7 +578,6 @@
         card.id = `card-${idx}`;
         card.title = 'Kopyalamak için tıklayın';
 
-        // Kartın herhangi bir yerine tıklanınca kopyala (metin seçimi yapılmıyorsa)
         card.addEventListener('click', (e) => {
           const selection = window.getSelection();
           if (selection && selection.toString().length > 0) return;
@@ -647,11 +673,11 @@
       const includeTitle = includeTitleCheckbox.checked;
       const combinedHtml = parsedSections
         .map((sec) => (includeTitle ? `<h3>${escapeHtml(sec.title)}</h3>\n${sec.wordHtml}` : sec.wordHtml))
-        .join('<br/>\n');
+        .join('\n');
 
       const combinedPlain = parsedSections
         .map((sec) => (includeTitle ? `${sec.title}\n\n${sec.rawContent}` : sec.rawContent))
-        .join('\n\n---\n\n');
+        .join('\n\n');
 
       const btn = document.getElementById('copyAllBtn');
       writeWordClipboard(combinedHtml, combinedPlain, btn, null);
@@ -671,23 +697,17 @@
     }
 
     function loadSample() {
-      rawInput.value = `# 1. Objective
-The purpose of this experiment is to determine the molarity of an unknown $\\ce{HCl}$ solution by titrating it against a standardized $\\ce{NaOH}$ solution using phenolphthalein as an indicator.
+      rawInput.value = `# 2. Results
 
-# 2. Calculations
-The neutralization reaction between hydrochloric acid and sodium hydroxide proceeds in a $1:1$ molar ratio:
+| Reported result | Value | Unit |
+| :--- | :--- | :--- |
+| **Molarity of $\\text{KMnO}_4$** | $0.02392 \\pm 0.00005$ | $\\text{mol L}^{-1}$ |
+| **Molarity of $\\text{Fe}$** | $0.08157 \\pm 0.00031$ | $\\text{mol L}^{-1}$ |
 
-$$\\ce{HCl(aq) + NaOH(aq) -> NaCl(aq) + H2O(l)}$$
+---
 
-Using the average volume of $\\ce{NaOH}$ consumed ($V_{\\text{avg}} = 17.20\\text{ mL}$), the unknown concentration is calculated as follows:
-
-$$M_{\\ce{HCl}} = \\frac{5 \\times 0.02392 \\times 17.20}{25.00} = 0.08228 \\pm 0.00031\\text{ mol L}^{-1}$$
-
-* **Trial 1:** $17.15\\text{ mL}$
-* **Trial 2:** $17.25\\text{ mL}$
-
-# 3. Discussion & Error Analysis
-Minor deviations in the calculated molarity ($0.08228\\text{ mol L}^{-1}$) may arise from parallax error while reading the burette meniscus or slight overshooting of the faint pink endpoint.`;
+# 3. Objective
+The first part of this experiment aims to find the exact molarity of a $\\text{KMnO}_4$ solution by titrating it with primary standard $\\text{Na}_2\\text{C}_2\\text{O}_4$. The second part aims to find the molarity of $\\text{Fe}^{2+}$ in unknown sample 24 by titrating it with the standardized $\\text{KMnO}_4$ solution.`;
       processMarkdown();
     }
 
